@@ -20,6 +20,8 @@ static void       setup(const xqc_scheduler_callback_t *cb);
 static void       expect_path(int id);
 static void       test_ecf(void);
 static void       test_blest(void);
+static void       test_blest_window(void);
+static void       test_blest_acks(void);
 static void       test_musher(void);
 static void       deliver(unsigned ms, double rate, double share);
 
@@ -134,6 +136,7 @@ test_blest(void)
     ctl[1].ctl_bytes_in_flight = 4000;
     paths[1].path_schedule_bytes = 1000;
     conn.conn_flow_ctl.fc_data_sent = 1000000;
+    conn.conn_flow_ctl.fc_data_acked = 1000000;
     conn.conn_flow_ctl.fc_max_data_can_send = 1039000;
     expect_path(1);
     conn.conn_flow_ctl.fc_max_data_can_send--;
@@ -165,6 +168,79 @@ test_blest(void)
     ctl[0].ctl_bytes_in_flight = 0;
     expect_path(0);
     puts("PASS BLEST MAX_DATA saturation, strict threshold, 300 ms, lambda");
+}
+
+static void
+test_blest_window(void)
+{
+    setup(&xqc_blest_scheduler_cb);
+    conn.pkt_out_size = 1400;
+    cwnd[0] = 224 * 1024;
+    cwnd[1] = 3 << 20;
+    ctl[0].ctl_bytes_in_flight = cwnd[0];
+    ctl[1].ctl_bytes_in_flight = 2 << 20;
+    conn.conn_flow_ctl.fc_data_acked = 1ULL << 33;
+    conn.conn_flow_ctl.fc_max_data_can_send = (1ULL << 33) + (4 << 20);
+    conn.conn_flow_ctl.fc_data_sent
+        = conn.conn_flow_ctl.fc_max_data_can_send - 800;
+    if (xqc_blest_send_window(&conn) != 4 << 20) {
+        abort();
+    }
+    ctl[1].ctl_srtt = 15000;
+    expect_path(1);
+    ctl[1].ctl_srtt = 22000;
+    expect_path(1);
+    ctl[1].ctl_srtt = 120000;
+    expect_path(-1);
+    now += 300000;
+    expect_path(-1);
+    ctl[1].ctl_srtt = 15000;
+    conn.conn_flow_ctl.fc_data_acked += 2 << 20;
+    expect_path(-1);
+    conn.conn_flow_ctl.fc_max_data_can_send = 0;
+    if (xqc_blest_send_window(&conn) != 0) {
+        abort();
+    }
+    puts("PASS BLEST 800 B enqueue credit, 4 MiB window, r=1.5/2.2 send,"
+         " r=12 wait 300 ms, stalled MAX_DATA");
+}
+
+static void
+test_blest_acks(void)
+{
+    setup(&xqc_blest_scheduler_cb);
+    conn.conn_flow_ctl.fc_data_sent = 2200;
+    for (int i = 0; i < 2; i++) {
+        xqc_packet_out_t original = {0};
+        original.po_frame_types = XQC_FRAME_BIT_STREAM;
+        original.po_stream_frames_idx = 3;
+        original.po_stream_frames[0].ps_is_used = 1;
+        original.po_stream_frames[0].ps_length = 900;
+        original.po_stream_frames[1].ps_is_used = 1;
+        original.po_stream_frames[1].ps_length = 200;
+        original.po_stream_frames[1].ps_has_fin = 1;
+        original.po_stream_frames[2].ps_is_used = 1;
+        original.po_stream_frames[2].ps_is_reset = 1;
+        original.po_stream_frames[2].ps_length = 33;
+        xqc_packet_out_t repair = original;
+        xqc_packet_out_t probe = original;
+        repair.po_origin = &original;
+        probe.po_origin = &original;
+        xqc_packet_out_t *first = i ? &original : &repair;
+        xqc_packet_out_t *late = i ? &repair : &original;
+        xqc_send_ctl_on_packet_acked(&ctl[0], first, now, 1);
+        uint64_t expected = 1100 * (i + 1);
+        if (conn.conn_flow_ctl.fc_data_acked != expected) {
+            abort();
+        }
+        xqc_send_ctl_on_packet_acked(&ctl[1], late, now, 1);
+        xqc_send_ctl_on_packet_acked(&ctl[0], &probe, 0, 0);
+        xqc_send_ctl_on_packet_acked(&ctl[0], first, now, 1);
+        if (conn.conn_flow_ctl.fc_data_acked != expected) {
+            abort();
+        }
+    }
+    puts("PASS BLEST unique STREAM bytes, both ACK orders and indirect ACK");
 }
 
 static void
@@ -239,6 +315,8 @@ main(void)
     xqc_monotonic_timestamp = test_clock;
     test_ecf();
     test_blest();
+    test_blest_window();
+    test_blest_acks();
     test_musher();
     free(conn.scheduler);
     return 0;

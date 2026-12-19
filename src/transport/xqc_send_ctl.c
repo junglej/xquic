@@ -1711,6 +1711,25 @@ xqc_send_ctl_on_packet_acked(xqc_send_ctl_t *send_ctl,
         }
     }
 
+    /*
+     * Copies share their original's ACK bit, including across paths.
+     * Count STREAM payload once even for a late ACK after loss. Queue
+     * teardown also releases stream references without an ACK.
+     */
+    if ((packet_out->po_frame_types & XQC_FRAME_BIT_STREAM)
+        && !packet_out->po_acked
+        && (!packet_out->po_origin || !packet_out->po_origin->po_acked))
+    {
+        for (int i = 0; i < packet_out->po_stream_frames_idx; i++) {
+            xqc_po_stream_frame_t *frame = &packet_out->po_stream_frames[i];
+            if (frame->ps_is_used && !frame->ps_is_reset
+                && !frame->ps_is_reset_at)
+            {
+                conn->conn_flow_ctl.fc_data_acked += frame->ps_length;
+            }
+        }
+    }
+
     packet_out->po_acked = 1;
     if (packet_out->po_origin) {
         packet_out->po_origin->po_acked = 1;

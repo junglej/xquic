@@ -113,6 +113,11 @@ The connection owns the [multipath scheduler](../../docs/API.md#multipath-schedu
 and allocates its state in the connection pool. A policy wait leaves the
 packet on the send queue and ends that scheduling pass. ACK processing,
 pacing and external admission notifications drive subsequent passes.
+For BLEST, the connection counts acknowledged STREAM payload across all
+streams. The send controller credits the first ACK of an original packet or
+any of its copies, independently of loss and stream lifetime. This aggregate
+resets with send offsets on rejected early data. It measures acknowledged
+volume even across gaps and is independent of the flow-control write limit.
 
 The optional MoQT endpoint module uses `moq/moqt/`,
 `include/moq/xqc_moqt.h`, and `xqc_moqt_*` symbols. Its

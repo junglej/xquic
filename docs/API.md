@@ -10,7 +10,9 @@ path counts use minRTT. All three use normal path admission.
 
 * `xqc_ecf_scheduler_cb` compares estimated completion times using the
   unscheduled send queue, RTT variation and per-connection hysteresis.
-* `xqc_blest_scheduler_cb` budgets the remaining peer MAX_DATA grant.
+* `xqc_blest_scheduler_cb` uses peer MAX_DATA minus uniquely acknowledged
+  STREAM payload across all paths. Queuing data consumes flow-control
+  credit but does not by itself shrink this scheduling window.
   On the connection thread call `xqc_blest_scheduler_on_hol(conn, blocked)`
   once per interval with slow-path feedback. A nonzero value signals
   head-of-line blocking. Without feedback the multiplier stays at 1.0.

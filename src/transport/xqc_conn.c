@@ -654,6 +654,7 @@ xqc_conn_init_flow_ctl(xqc_connection_t *conn)
     flow_ctl->fc_max_streams_uni_can_recv = settings->max_streams_uni;
     flow_ctl->fc_max_streams_uni_recv_wind = settings->max_streams_uni;
     flow_ctl->fc_data_sent = 0;
+    flow_ctl->fc_data_acked = 0;
     flow_ctl->fc_data_recved = 0;
     flow_ctl->fc_recv_windows_size = settings->max_data;
     flow_ctl->fc_last_window_update_time = 0;
@@ -4282,6 +4283,7 @@ xqc_conn_early_data_reject(xqc_connection_t *conn)
      * against the peer's MAX_DATA limit.
      */
     conn->conn_flow_ctl.fc_data_sent = 0;
+    conn->conn_flow_ctl.fc_data_acked = 0;
 
     xqc_list_for_each_safe(pos, next, &conn->conn_all_streams) {
         stream = xqc_list_entry(pos, xqc_stream_t, all_stream_list);

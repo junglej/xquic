@@ -30,6 +30,15 @@ xqc_blest_scheduler_init(void *scheduler, xqc_log_t *log,
     blest->lambda = 1.0;
 }
 
+uint64_t
+xqc_blest_send_window(const xqc_connection_t *conn)
+{
+    /* Enqueued bytes consume MAX_DATA credit before scheduling. */
+    uint64_t limit = conn->conn_flow_ctl.fc_max_data_can_send;
+    uint64_t acked = conn->conn_flow_ctl.fc_data_acked;
+    return limit > acked ? limit - acked : 0;
+}
+
 double
 xqc_blest_scheduler_lambda(const void *scheduler)
 {
@@ -72,9 +81,7 @@ xqc_blest_get_path(void *scheduler, xqc_connection_t *conn,
         && (ctl->ctl_bytes_in_flight || fast->path_schedule_bytes))
     {
         /* Ferlin et al., Eq. 1. Subtract in bytes without unsigned wrap. */
-        uint64_t limit = conn->conn_flow_ctl.fc_max_data_can_send;
-        uint64_t sent = conn->conn_flow_ctl.fc_data_sent;
-        double   avail = limit > sent ? limit - sent : 0;
+        double   avail = xqc_blest_send_window(conn);
         double   r = rs / rf;
         double   mss = conn->pkt_out_size;
         double   cwnd = xqc_scheduler_window(fast).cwnd;
