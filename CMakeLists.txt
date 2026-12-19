@@ -284,6 +284,9 @@ set(
     "src/transport/reinjection_control/xqc_reinj_dgram.c"
     "src/transport/scheduler/xqc_scheduler_minrtt.c"
     "src/transport/scheduler/xqc_scheduler_common.c"
+    "src/transport/scheduler/xqc_scheduler_ecf.c"
+    "src/transport/scheduler/xqc_scheduler_blest.c"
+    "src/transport/scheduler/xqc_scheduler_musher.c"
     "src/transport/scheduler/xqc_scheduler_backup.c"
     "src/transport/scheduler/xqc_scheduler_backup_fec.c"
     "src/transport/scheduler/xqc_scheduler_rap.c"
@@ -502,4 +505,12 @@ endif()
 if(CMAKE_BUILD_TYPE STREQUAL Minsizerel AND CMAKE_STRIP)
     add_custom_command(TARGET xquic POST_BUILD
             COMMAND ${CMAKE_STRIP} $<TARGET_FILE:xquic>)
+endif()
+
+# Standalone callback fixtures, also usable without CUnit.
+if(UNIX)
+    add_executable(xqc_scheduler_test EXCLUDE_FROM_ALL
+        tests/unittest/xqc_scheduler_test.c)
+    target_link_libraries(xqc_scheduler_test xquic-static ${SSL_LIB_PATH}
+        ${CMAKE_DL_LIBS} pthread m ${XQC_CXX_RUNTIME})
 endif()

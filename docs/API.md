@@ -1,4 +1,23 @@
 # QUIC Transport APIs
+
+## Multipath schedulers
+
+With multipath enabled and datagram redundancy disabled, assign
+`xqc_conn_settings_t.scheduler_callback` before connecting. The default
+remains `xqc_minrtt_scheduler_cb`. Three optional policies handle new STREAM
+payload with two active, unfrozen paths. Other traffic, reinjection and other
+path counts use minRTT. All three use normal path admission.
+
+* `xqc_ecf_scheduler_cb` compares estimated completion times using the
+  unscheduled send queue, RTT variation and per-connection hysteresis.
+* `xqc_blest_scheduler_cb` budgets the remaining peer MAX_DATA grant.
+  On the connection thread call `xqc_blest_scheduler_on_hol(conn, blocked)`
+  once per interval with slow-path feedback. A nonzero value signals
+  head-of-line blocking. Without feedback the multiplier stays at 1.0.
+* `xqc_musher_scheduler_cb` tracks delivered byte deltas, monitoring every
+  100 ms and probing every 200 ms during active transfers. The target share
+  refers to the lower path ID. A change of pair restarts the search.
+
 ## Macros
 ### Memory Restrictions
 #### XQC_SUPPORT_VERSION_MAX

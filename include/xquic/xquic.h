@@ -1082,6 +1082,17 @@ typedef struct xqc_scheduler_callback_s {
 } xqc_scheduler_callback_t;
 
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t xqc_minrtt_scheduler_cb;
+XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t
+    xqc_ecf_scheduler_cb;
+XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t
+    xqc_blest_scheduler_cb;
+XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t
+    xqc_musher_scheduler_cb;
+
+/** Report one interval with slow-path feedback on a BLEST connection. */
+XQC_EXPORT_PUBLIC_API void xqc_blest_scheduler_on_hol(xqc_connection_t *conn,
+                                                      int hol_occurred);
+
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t xqc_backup_scheduler_cb;
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t xqc_backup_fec_scheduler_cb;
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t xqc_rap_scheduler_cb;

@@ -126,6 +126,7 @@ modules:
     paths:
       - include/xquic/*
       - docs/API.md
+      - scripts/xquic.lds
     references:
       - harness/spec/architecture.md
       - docs/API.md
@@ -213,6 +214,7 @@ modules:
         paths:
           - src/transport/xqc_multipath*
           - src/transport/scheduler/*
+          - tests/unittest/xqc_scheduler_test.c
           - src/transport/reinjection_control/*
         validation:
           level: targeted

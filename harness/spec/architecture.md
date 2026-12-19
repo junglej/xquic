@@ -109,6 +109,11 @@ Public headers must not depend on test or demo code. Core QUIC and HTTP/3 code
 must not depend on the optional MoQ module. Backend-specific TLS behavior stays
 behind the TLS integration layer.
 
+The connection owns the [multipath scheduler](../../docs/API.md#multipath-schedulers)
+and allocates its state in the connection pool. A policy wait leaves the
+packet on the send queue and ends that scheduling pass. ACK processing,
+pacing and external admission notifications drive subsequent passes.
+
 The optional MoQT endpoint module uses `moq/moqt/`,
 `include/moq/xqc_moqt.h`, and `xqc_moqt_*` symbols. Its
 [protocol specification](moq/moqt-protocol.md) defines the

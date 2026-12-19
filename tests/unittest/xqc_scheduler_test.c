@@ -1,0 +1,245 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include "src/transport/xqc_send_ctl.h"
+#include "src/transport/scheduler/xqc_scheduler_blest.h"
+#include "src/transport/scheduler/xqc_scheduler_musher.h"
+
+static xqc_connection_t         conn;
+static xqc_send_queue_t         queue;
+static xqc_path_ctx_t           paths[2];
+static xqc_send_ctl_t           ctl[2];
+static xqc_packet_out_t         packet;
+static xqc_cong_ctrl_callback_t cc;
+static xqc_log_t                log_state;
+static uint64_t                 cwnd[2];
+static xqc_usec_t               now;
+
+static xqc_usec_t test_clock(void);
+static uint64_t   test_cwnd(void *arg);
+static void       setup(const xqc_scheduler_callback_t *cb);
+static void       expect_path(int id);
+static void       test_ecf(void);
+static void       test_blest(void);
+static void       test_musher(void);
+static void       deliver(unsigned ms, double rate, double share);
+
+static xqc_usec_t
+test_clock(void)
+{
+    return now;
+}
+
+static uint64_t
+test_cwnd(void *arg)
+{
+    return *(uint64_t *)arg;
+}
+
+static void
+setup(const xqc_scheduler_callback_t *cb)
+{
+    free(conn.scheduler);
+    memset(&conn, 0, sizeof(conn));
+    memset(&queue, 0, sizeof(queue));
+    memset(paths, 0, sizeof(paths));
+    memset(ctl, 0, sizeof(ctl));
+    conn.log = &log_state;
+    conn.conn_send_queue = &queue;
+    queue.sndq_conn = &conn;
+    conn.pkt_out_size = 1000 - XQC_ACK_SPACE;
+    conn.conn_settings.scheduler_callback = *cb;
+    conn.scheduler_callback = &conn.conn_settings.scheduler_callback;
+    conn.scheduler = calloc(1, cb->xqc_scheduler_size());
+    if (!conn.scheduler) {
+        abort();
+    }
+    cb->xqc_scheduler_init(conn.scheduler, conn.log, NULL);
+    xqc_init_list_head(&conn.conn_paths_list);
+    cc.xqc_cong_ctl_get_cwnd = test_cwnd;
+    for (unsigned i = 0; i < 2; i++) {
+        paths[i].path_id = i;
+        paths[i].parent_conn = &conn;
+        paths[i].path_state = XQC_PATH_STATE_ACTIVE;
+        paths[i].app_path_status = XQC_APP_PATH_STATUS_AVAILABLE;
+        paths[i].path_send_ctl = &ctl[i];
+        ctl[i].ctl_conn = &conn;
+        ctl[i].ctl_path = &paths[i];
+        ctl[i].ctl_cong_callback = &cc;
+        ctl[i].ctl_cong = &cwnd[i];
+        ctl[i].ctl_srtt = i ? 40000 : 10000;
+        cwnd[i] = 100000;
+        xqc_list_add_tail(&paths[i].path_list, &conn.conn_paths_list);
+    }
+    packet.po_frame_types = XQC_FRAME_BIT_STREAM;
+    packet.po_used_size = 950;
+    packet.po_stream_frames_idx = 1;
+    packet.po_stream_frames[0].ps_length = 900;
+}
+
+static void
+expect_path(int id)
+{
+    xqc_bool_t      blocked = id >= 0;
+    xqc_path_ctx_t *path = conn.scheduler_callback->xqc_scheduler_get_path(
+        conn.scheduler, &conn, &packet, 1, 0, &blocked);
+    if (path != (id < 0 ? NULL : &paths[id]) || blocked != (id < 0)) {
+        fprintf(stderr, "expected path %d, got %d, blocked %d\n", id,
+                path ? (int)path->path_id : -1, (int)blocked);
+        abort();
+    }
+}
+
+static void
+test_ecf(void)
+{
+    setup(&xqc_ecf_scheduler_cb);
+    ctl[0].ctl_bytes_in_flight = cwnd[0];
+    queue.sndq_packets_used = 49;
+    expect_path(1);
+    queue.sndq_packets_used = 50;
+    expect_path(-1);
+    now += 250000;
+    queue.sndq_packets_used = 350;
+    expect_path(-1);
+    ctl[1].ctl_bytes_in_flight = cwnd[1];
+    expect_path(-1);
+    ctl[1].ctl_bytes_in_flight = 0;
+    expect_path(-1);
+    queue.sndq_packets_used = 400;
+    expect_path(1);
+    queue.sndq_packets_used = 300;
+    expect_path(1);
+    ctl[1].ctl_rttvar = 5000;
+    expect_path(-1);
+    ctl[0].ctl_bytes_in_flight = 0;
+    expect_path(0);
+    ctl[0].ctl_bytes_in_flight = cwnd[0];
+    ctl[1].ctl_rttvar = 0;
+    expect_path(1);
+    ctl[0].ctl_rttvar = 5000;
+    expect_path(-1);
+    paths[0].app_path_status = XQC_APP_PATH_STATUS_FROZEN;
+    expect_path(1);
+    puts("PASS ECF boundaries, RTT variance, dual stall, 250 ms, reopen");
+}
+
+static void
+test_blest(void)
+{
+    setup(&xqc_blest_scheduler_cb);
+    conn.pkt_out_size = 1000;
+    cwnd[0] = 10000;
+    ctl[0].ctl_bytes_in_flight = cwnd[0];
+    ctl[1].ctl_srtt = 30000;
+    ctl[1].ctl_bytes_in_flight = 4000;
+    paths[1].path_schedule_bytes = 1000;
+    conn.conn_flow_ctl.fc_data_sent = 1000000;
+    conn.conn_flow_ctl.fc_max_data_can_send = 1039000;
+    expect_path(1);
+    conn.conn_flow_ctl.fc_max_data_can_send--;
+    expect_path(-1);
+    now += 300000;
+    expect_path(-1);
+    conn.conn_flow_ctl.fc_max_data_can_send = 1;
+    expect_path(-1);
+    conn.conn_flow_ctl.fc_max_data_can_send = 1039000;
+    xqc_blest_scheduler_on_hol(&conn, 1);
+    expect_path(-1);
+    for (int i = 0; i < 50; i++) {
+        xqc_blest_scheduler_on_hol(&conn, 1);
+    }
+    if (xqc_blest_scheduler_lambda(conn.scheduler) != 1.2) {
+        abort();
+    }
+    for (int i = 0; i < 50; i++) {
+        xqc_blest_scheduler_on_hol(&conn, 0);
+    }
+    if (xqc_blest_scheduler_lambda(conn.scheduler) != 1.) {
+        abort();
+    }
+    expect_path(1);
+    conn.conn_flow_ctl.fc_max_data_can_send = 1000000;
+    ctl[1].ctl_srtt = ctl[0].ctl_srtt;
+    expect_path(1);
+    ctl[1].ctl_srtt = 30000;
+    ctl[0].ctl_bytes_in_flight = 0;
+    expect_path(0);
+    puts("PASS BLEST MAX_DATA saturation, strict threshold, 300 ms, lambda");
+}
+
+static void
+deliver(unsigned ms, double rate, double share)
+{
+    uint64_t total = llround(rate * ms * 125.);
+    uint64_t primary = llround(share * total);
+    now += ms * 1000;
+    ctl[0].ctl_delivered += primary;
+    ctl[1].ctl_delivered += total - primary;
+    if (!conn.scheduler_callback->xqc_scheduler_get_path(conn.scheduler, &conn,
+                                                         &packet, 1, 0, NULL))
+    {
+        abort();
+    }
+}
+
+static void
+test_musher(void)
+{
+    setup(&xqc_musher_scheduler_cb);
+    expect_path(0);
+    expect_path(1);
+    ctl[0].ctl_bytes_in_flight = cwnd[0];
+    expect_path(1);
+    ctl[0].ctl_bytes_in_flight = 0;
+    expect_path(0);
+    expect_path(0);
+    deliver(100, 1000, 0.4);
+    for (int i = 0; i < 3; i++) {
+        deliver(100, 500, 0.4);
+    }
+    deliver(199, 500, 0.45);
+    if (fabs(xqc_musher_scheduler_ratio(conn.scheduler) - 0.45) > 1e-9) {
+        abort();
+    }
+    for (int i = 0; i < 18; i++) {
+        double r = xqc_musher_scheduler_ratio(conn.scheduler);
+        deliver(200, 650 - 600 * fabs(0.65 - r), r);
+    }
+    if (fabs(xqc_musher_scheduler_ratio(conn.scheduler) - 0.65) > 1e-9) {
+        abort();
+    }
+    unsigned primary = 0;
+    for (int i = 0; i < 100; i++) {
+        xqc_path_ctx_t *p = conn.scheduler_callback->xqc_scheduler_get_path(
+            conn.scheduler, &conn, &packet, 1, 0, NULL);
+        primary += p == &paths[0];
+    }
+    if (primary != 65) {
+        abort();
+    }
+    queue.sndq_packets_used = 200;
+    for (int i = 0; i < 3; i++) {
+        deliver(100, 650, 0.65);
+    }
+    if (fabs(xqc_musher_scheduler_ratio(conn.scheduler) - 0.70) > 1e-9) {
+        abort();
+    }
+    ctl[0].ctl_delivered = 0;
+    deliver(100, 1, 0);
+    deliver(100, 100, 1);
+    if (xqc_musher_scheduler_ratio(conn.scheduler) != 1.) {
+        abort();
+    }
+    puts("PASS MuSher debt, asymmetric peak 65/35, backlog, counter reset");
+}
+
+int
+main(void)
+{
+    xqc_monotonic_timestamp = test_clock;
+    test_ecf();
+    test_blest();
+    test_musher();
+    free(conn.scheduler);
+    return 0;
+}

@@ -72,6 +72,10 @@ XQUIC_VERS_1.0 {
         xqc_reno_cb;
         xqc_cubic_cb;
         xqc_minrtt_scheduler_cb;
+        xqc_ecf_scheduler_cb;
+        xqc_blest_scheduler_cb;
+        xqc_musher_scheduler_cb;
+        xqc_blest_scheduler_on_hol;
         xqc_interop_scheduler_cb;
         xqc_backup_scheduler_cb;
         xqc_backup_fec_scheduler_cb;
