@@ -1089,6 +1089,41 @@ XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t
     xqc_musher_scheduler_cb;
 
+/** One path snapshot. Queue depth includes packets booked by the scheduler. */
+typedef struct {
+    int      valid;
+    uint64_t mac_rtt_us;
+    uint64_t mac_rtt_min_us;
+    uint64_t mac_rtt_age_us;
+    uint32_t q_eff_pkts;
+    double   rate_mbps;
+    double   mean_pkt_bytes;
+    uint64_t now_us;
+} xqc_path_mac_info_t;
+
+/** Return zero for MinRTT fallback. Use one monotonic clock for both paths. */
+typedef int (*xqc_scheduler_mac_provider_fn)(const xqc_path_ctx_t *path,
+                                             void                 *user_ctx,
+                                             xqc_path_mac_info_t  *out);
+
+XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t
+    xqc_mac_rtt_scheduler_cb;
+XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t
+    xqc_mac_eta_scheduler_cb;
+XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t
+    xqc_mac_eta_wait_scheduler_cb;
+
+/** The connection borrows user_ctx until replacement or connection close. */
+XQC_EXPORT_PUBLIC_API void xqc_mac_scheduler_set_provider(
+    xqc_connection_t *conn, xqc_scheduler_mac_provider_fn fn, void *user_ctx);
+XQC_EXPORT_PUBLIC_API void
+xqc_mac_scheduler_set_wait_params(xqc_connection_t *conn, uint64_t tau_us,
+                                  uint64_t max_wait_us);
+XQC_EXPORT_PUBLIC_API uint64_t
+xqc_mac_scheduler_preferred(const void *scheduler);
+XQC_EXPORT_PUBLIC_API uint64_t
+xqc_mac_scheduler_wait_timeouts(const void *scheduler);
+
 /** Report one interval with slow-path feedback on a BLEST connection. */
 XQC_EXPORT_PUBLIC_API void xqc_blest_scheduler_on_hol(xqc_connection_t *conn,
                                                       int hol_occurred);

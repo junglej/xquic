@@ -75,6 +75,13 @@ XQUIC_VERS_1.0 {
         xqc_ecf_scheduler_cb;
         xqc_blest_scheduler_cb;
         xqc_musher_scheduler_cb;
+        xqc_mac_rtt_scheduler_cb;
+        xqc_mac_eta_scheduler_cb;
+        xqc_mac_eta_wait_scheduler_cb;
+        xqc_mac_scheduler_set_provider;
+        xqc_mac_scheduler_set_wait_params;
+        xqc_mac_scheduler_preferred;
+        xqc_mac_scheduler_wait_timeouts;
         xqc_blest_scheduler_on_hol;
         xqc_interop_scheduler_cb;
         xqc_backup_scheduler_cb;

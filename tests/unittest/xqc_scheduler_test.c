@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include "src/transport/xqc_send_ctl.h"
 #include "src/transport/scheduler/xqc_scheduler_blest.h"
+#include "src/transport/scheduler/xqc_scheduler_mac.h"
 #include "src/transport/scheduler/xqc_scheduler_musher.h"
 
 static xqc_connection_t         conn;
@@ -18,6 +19,12 @@ static xqc_usec_t test_clock(void);
 static uint64_t   test_cwnd(void *arg);
 static void       setup(const xqc_scheduler_callback_t *cb);
 static void       expect_path(int id);
+static int        test_provider(const xqc_path_ctx_t *path, void *ctx,
+                                xqc_path_mac_info_t *out);
+static void       test_mac_rtt(void);
+static void       test_mac_eta(void);
+static void       test_mac_wait(void);
+static void       test_mac_exemptions(void);
 static void       test_ecf(void);
 static void       test_blest(void);
 static void       test_blest_window(void);
@@ -309,6 +316,157 @@ test_musher(void)
     puts("PASS MuSher debt, asymmetric peak 65/35, backlog, counter reset");
 }
 
+static int
+test_provider(const xqc_path_ctx_t *path, void *ctx, xqc_path_mac_info_t *out)
+{
+    xqc_path_mac_info_t *samples = ctx;
+    *out = samples[path->path_id];
+    out->now_us = now;
+    return out->valid >= 0;
+}
+
+static void
+test_mac_rtt(void)
+{
+    xqc_path_mac_info_t info[2] = {
+        {.valid = 1, .mac_rtt_us = 6000},
+        {.valid = 1, .mac_rtt_us = 2000},
+    };
+    setup(&xqc_mac_rtt_scheduler_cb);
+    expect_path(0);
+    xqc_mac_scheduler_set_provider(&conn, test_provider, info);
+    expect_path(1);
+    info[1].mac_rtt_age_us = 5000000;
+    expect_path(1);
+    ctl[1].ctl_bytes_in_flight = cwnd[1];
+    expect_path(0);
+    if (xqc_mac_scheduler_preferred(conn.scheduler) != 1) {
+        abort();
+    }
+    ctl[1].ctl_bytes_in_flight = 0;
+    info[1].mac_rtt_us = 0;
+    expect_path(0);
+    info[1].mac_rtt_us = 6000;
+    expect_path(0);
+    info[1].mac_rtt_us = 1;
+    info[0].valid = -1;
+    expect_path(0);
+    puts("PASS MAC RTT freeze, fallback, tie and pre-admission preference");
+}
+
+static void
+test_mac_eta(void)
+{
+    xqc_path_mac_info_t info[2] = {
+        {.valid = 1, .rate_mbps = 10, .mac_rtt_min_us = 100},
+        {.valid = 1, .rate_mbps = 100, .mac_rtt_min_us = 7000},
+    };
+    setup(&xqc_mac_eta_scheduler_cb);
+    xqc_mac_scheduler_set_provider(&conn, test_provider, info);
+    if (xqc_mac_eta_us(&info[0], 0) != 1620
+        || xqc_mac_eta_us(&info[1], 0) != 5112)
+    {
+        abort();
+    }
+    expect_path(0);
+    info[0].q_eff_pkts = 20;
+    expect_path(1);
+    info[1].rate_mbps = 0;
+    expect_path(0);
+    info[1].rate_mbps = 100;
+    ctl[1].ctl_bytes_in_flight = cwnd[1];
+    expect_path(0);
+    info[0].q_eff_pkts = UINT32_MAX;
+    if (xqc_mac_eta_us(&info[0], 0) < 1.e12) {
+        abort();
+    }
+    puts("PASS MAC ETA inversion, rate fallback, bounds and no wait");
+}
+
+static void
+test_mac_wait(void)
+{
+    xqc_path_mac_info_t info[2] = {
+        {.valid = 1, .rate_mbps = 8, .mean_pkt_bytes = 1000},
+        {.valid = 1, .rate_mbps = 8, .mean_pkt_bytes = 1000},
+    };
+    setup(&xqc_mac_eta_wait_scheduler_cb);
+    xqc_mac_scheduler_set_provider(&conn, test_provider, info);
+    ctl[0].ctl_bytes_in_flight = cwnd[0];
+    info[1].rate_mbps = 0.5;
+    expect_path(1);
+    info[1].rate_mbps = 8;
+    info[1].q_eff_pkts = 10;
+    expect_path(1);
+    info[1].q_eff_pkts++;
+    info[1].valid = 0;
+    expect_path(1);
+    info[1].valid = 1;
+    now = 0;
+    expect_path(-1);
+    now = 9999;
+    expect_path(-1);
+    packet.po_flag = XQC_POF_LOST;
+    expect_path(1);
+    packet.po_flag = 0;
+    now++;
+    expect_path(1);
+    expect_path(-1);
+    ctl[1].ctl_bytes_in_flight = cwnd[1];
+    expect_path(-1);
+    now += 10000;
+    ctl[1].ctl_bytes_in_flight = 0;
+    expect_path(-1);
+    ctl[0].ctl_bytes_in_flight = 0;
+    expect_path(0);
+    ctl[0].ctl_bytes_in_flight = cwnd[0];
+    now += 10000;
+    xqc_mac_scheduler_set_wait_params(&conn, 0, 50);
+    expect_path(-1);
+    now += 50;
+    expect_path(1);
+    xqc_mac_scheduler_set_wait_params(&conn, 0, 0);
+    expect_path(-1);
+    now += 1000000;
+    expect_path(-1);
+    if (xqc_mac_scheduler_wait_timeouts(conn.scheduler) != 2) {
+        abort();
+    }
+    puts(
+        "PASS MAC wait equality, empty, invalid, deadline, dual stall, reopen");
+}
+
+static void
+test_mac_exemptions(void)
+{
+    xqc_path_mac_info_t info[2] = {
+        {.valid = 1, .mac_rtt_us = 9000},
+        {.valid = 1, .mac_rtt_us = 1000},
+    };
+    setup(&xqc_mac_rtt_scheduler_cb);
+    xqc_mac_scheduler_set_provider(&conn, test_provider, info);
+    expect_path(1);
+    packet.po_flag = XQC_POF_RESEND;
+    expect_path(0);
+    packet.po_flag = 0;
+    packet.po_origin = &packet;
+    expect_path(0);
+    packet.po_origin = NULL;
+    packet.po_stream_frames_idx = 0;
+    expect_path(0);
+    packet.po_stream_frames_idx = 1;
+    packet.po_path_id = 1;
+    if (conn.scheduler_callback->xqc_scheduler_get_path(conn.scheduler, &conn,
+                                                        &packet, 1, 1, NULL)
+        != &paths[0])
+    {
+        abort();
+    }
+    paths[1].app_path_status = XQC_APP_PATH_STATUS_FROZEN;
+    expect_path(0);
+    puts("PASS MAC recovery, control, reinjection and single-path bypass");
+}
+
 int
 main(void)
 {
@@ -318,6 +476,10 @@ main(void)
     test_blest_window();
     test_blest_acks();
     test_musher();
+    test_mac_rtt();
+    test_mac_eta();
+    test_mac_wait();
+    test_mac_exemptions();
     free(conn.scheduler);
     return 0;
 }

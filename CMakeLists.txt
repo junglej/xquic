@@ -287,6 +287,7 @@ set(
     "src/transport/scheduler/xqc_scheduler_ecf.c"
     "src/transport/scheduler/xqc_scheduler_blest.c"
     "src/transport/scheduler/xqc_scheduler_musher.c"
+    "src/transport/scheduler/xqc_scheduler_mac.c"
     "src/transport/scheduler/xqc_scheduler_backup.c"
     "src/transport/scheduler/xqc_scheduler_backup_fec.c"
     "src/transport/scheduler/xqc_scheduler_rap.c"

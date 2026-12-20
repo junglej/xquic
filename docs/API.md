@@ -4,9 +4,9 @@
 
 With multipath enabled and datagram redundancy disabled, assign
 `xqc_conn_settings_t.scheduler_callback` before connecting. The default
-remains `xqc_minrtt_scheduler_cb`. Three optional policies handle new STREAM
+remains `xqc_minrtt_scheduler_cb`. Six optional policies handle new STREAM
 payload with two active, unfrozen paths. Other traffic, reinjection and other
-path counts use minRTT. All three use normal path admission.
+path counts use minRTT. All six use normal path admission.
 
 * `xqc_ecf_scheduler_cb` compares estimated completion times using the
   unscheduled send queue, RTT variation and per-connection hysteresis.
@@ -19,6 +19,26 @@ path counts use minRTT. All three use normal path admission.
 * `xqc_musher_scheduler_cb` tracks delivered byte deltas, monitoring every
   100 ms and probing every 200 ms during active transfers. The target share
   refers to the lower path ID. A change of pair restarts the search.
+
+* `xqc_mac_rtt_scheduler_cb` prefers the lower MAC sojourn EWMA.
+* `xqc_mac_eta_scheduler_cb` compares time to drain the booked and outstanding
+  queue plus one packet, with a 0.5 to 5 ms base from minimum sojourn.
+* `xqc_mac_eta_wait_scheduler_cb` may defer dispatch when only the slower
+  path is open, its queue is nonempty, both snapshots are valid and the
+  estimated gap strictly exceeds the configured threshold.
+
+Call `xqc_mac_scheduler_set_provider(conn, fn, user_ctx)` on the connection
+thread. The provider supplies a snapshot per path and retains ownership of
+its context. A missing provider or zero return delegates the decision to
+MinRTT. A missing path measurement uses that path's smoothed RTT as its
+metric. Ties prefer the lower path ID. The preferred ID is recorded before
+admission fallback. Timeouts count forced releases on this connection.
+
+`xqc_mac_scheduler_set_wait_params(conn, tau_us, max_wait_us)` sets the gap
+and timeout in microseconds (both default to 10000, zero timeout disables
+forced release). The application should call `xqc_conn_continue_send` on
+telemetry events and periodically while waiting. The deadline is checked on
+the next decision using the provider's monotonic clock.
 
 ## Macros
 ### Memory Restrictions

@@ -113,6 +113,9 @@ The connection owns the [multipath scheduler](../../docs/API.md#multipath-schedu
 and allocates its state in the connection pool. A policy wait leaves the
 packet on the send queue and ends that scheduling pass. ACK processing,
 pacing and external admission notifications drive subsequent passes.
+MAC policies consume read-only path snapshots from an application callback.
+The application owns telemetry collection and timer wakeups. No radio or
+controller-specific headers enter the transport.
 For BLEST, the connection counts acknowledged STREAM payload across all
 streams. The send controller credits the first ACK of an original packet or
 any of its copies, independently of loss and stream lifetime. This aggregate

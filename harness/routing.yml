@@ -211,6 +211,7 @@ modules:
           level: targeted
           hints: [datagram]
       multipath:
+        references: [docs/API.md]
         paths:
           - src/transport/xqc_multipath*
           - src/transport/scheduler/*
